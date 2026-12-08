@@ -28,6 +28,15 @@ button,input,textarea,select{font:inherit}button{cursor:pointer}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}
 .h1{margin:0;font:700 30px/1.12 "Playfair Display",Georgia,serif;letter-spacing:-.01em}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Netlify's free-plan badge sits in the bottom-right corner: on phones, keep a clear strip under the app for it */
+@media(max-width:820px){
+html.nlb{--nlb:52px}
+html.nlb .tabbar{padding-bottom:calc(10px + env(safe-area-inset-bottom) + var(--nlb))}
+html.nlb .sheet{padding-bottom:calc(22px + env(safe-area-inset-bottom) + var(--nlb))}
+html.nlb .kbody,html.nlb .bkbody,html.nlb .shbody{padding-bottom:calc(24px + var(--nlb))}
+html.nlb .pad{padding-bottom:calc(26px + var(--nlb))}
+html.nlb .rs{padding-bottom:calc(40px + var(--nlb))}
+html.nlb #opening{padding-bottom:calc(40px + var(--nlb))}}
 </style>
 <script src="/cloud.js"></script>
 </head>

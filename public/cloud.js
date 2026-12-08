@@ -127,6 +127,11 @@
     },
   };
 
+  /* ---------- Netlify badge: tell the CSS when it's on screen ---------- */
+  const markBadge = () => document.documentElement.classList.toggle('nlb', !!document.getElementById('nl-badge-frame'));
+  const watchBadge = () => { markBadge(); new MutationObserver(markBadge).observe(document.body, { childList: true }); };
+  if (document.body) watchBadge(); else document.addEventListener('DOMContentLoaded', watchBadge);
+
   /* ---------- extras for the web build ---------- */
   window.ittaGeo = async (text, lat, lng) => {
     try {
