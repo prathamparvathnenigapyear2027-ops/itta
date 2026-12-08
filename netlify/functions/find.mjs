@@ -5,6 +5,20 @@ import { getStore } from '@netlify/blobs';
 import { json, limit, geocode, dist } from '../lib/core.mjs';
 
 export const config = { path: '/api/find' };
+// The first parseable {...} in the reply (the model sometimes adds a sentence or a code fence).
+function firstJson(t) {
+  for (let i = t.indexOf('{'); i !== -1; i = t.indexOf('{', i + 1)) {
+    let depth = 0, str = false, esc = false;
+    for (let j = i; j < t.length; j++) {
+      const c = t[j];
+      if (str) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') str = false; continue; }
+      if (c === '"') str = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) {
+        try { return JSON.parse(t.slice(i, j + 1)); } catch { break; }
+      }
+    }
+  }
+  return null;
+}
 const s = (v, n) => String(v ?? '').slice(0, n);
 
 const buildPrompt = ({ link, cap, city, country, img }) => `You identify the real-world place a short travel video (TikTok/Instagram reel) is about. The user is travelling in ${city || 'an unknown city'}, ${country || ''}, but the reel may be about anywhere.
@@ -49,13 +63,14 @@ export default async (req, context) => {
       body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5', max_tokens: 500, messages: [{ role: 'user', content }] }),
     });
     if (res.status === 429 || res.status === 529) return json({ error: 'The AI is busy', code: 'rate_limited' }, 429);
-    if (!res.ok) { console.error('anthropic', res.status, (await res.text()).slice(0, 500)); return json({ error: 'AI error', code: 'upstream' }, 502); }
+    if (!res.ok) { const tx = (await res.text()).slice(0, 500); console.error('anthropic', res.status, tx); return json({ error: `AI error ${res.status}: ${tx.slice(0, 200)}`, code: 'upstream' }, 502); }
     const t = ((await res.json()).content || []).filter(x => x.type === 'text').map(x => x.text).join('');
-    const m = t.match(/\{[\s\S]*\}/);
-    r = m ? JSON.parse(m[0]) : { found: false };
+    r = firstJson(t);
+    if (!r) { console.error('find: no JSON in reply', t.slice(0, 300)); r = { found: false }; }
   } catch (e) {
     if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return json({ error: 'Took too long', code: 'timeout' }, 504);
-    return json({ found: false, result: { found: false } });
+    console.error('find failed', e && e.message);
+    return json({ error: 'AI error: ' + (e && e.message || 'unknown'), code: 'upstream' }, 502);
   }
   if (r && r.found) r = await refine(r);
   return json({ result: r });
