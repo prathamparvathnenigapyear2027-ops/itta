@@ -1,0 +1,14 @@
+{
+  "name": "itta-web",
+  "version": "1.8.0",
+  "private": true,
+  "type": "module",
+  "description": "Itta! travel stamp book, deployed on Netlify",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
+  },
+  "engines": { "node": ">=20" }
+}
