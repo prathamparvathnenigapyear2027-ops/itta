@@ -236,6 +236,10 @@ button:active:not(:disabled):not(.rnav button):not(.cell){transform:scale(.97)}
 .view{position:relative;flex:1;overflow:hidden}
 #map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block;background:var(--map);-webkit-user-select:none;user-select:none}
 .mctl{position:absolute;right:12px;top:12px;display:grid;gap:8px}
+.mattr{position:absolute;left:8px;top:8px;font-size:10.5px;font-weight:700;color:#6B6158;background:rgba(250,247,241,.82);border-radius:8px;padding:2px 7px;pointer-events:auto}
+.mattr a{color:inherit}
+#map .tiles{mix-blend-mode:multiply}
+#map .tiles image{opacity:0;transition:opacity .25s}#map .tiles image.ok{opacity:1}
 .mctl button{width:44px;height:44px;border-radius:13px;border:0;background:var(--paper);color:var(--ink);font-size:20px;font-weight:800;box-shadow:0 2px 8px rgba(80,55,40,.18)}
 .rbar{position:absolute;left:12px;right:12px;bottom:12px;background:var(--paper);border-radius:16px;padding:8px 8px 8px 14px;box-shadow:0 4px 16px rgba(80,55,40,.2);display:flex;align-items:center;gap:8px;min-height:56px}
 .rbar .t{flex:1;font-weight:800;font-size:14px;line-height:1.25}
@@ -295,6 +299,7 @@ button:active:not(:disabled):not(.rnav button):not(.cell){transform:scale(.97)}
         <div class="mctl"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="me" aria-label="My location">◎</button></div>
         <div class="rbar" id="rbar"></div>
         <div class="coach" id="coach" hidden></div>
+        <div class="mattr" id="mAttr" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a></div>
         <div id="book" class="off"></div>
         <div id="friendsV" class="panel off" aria-label="Friends"></div>
         <div id="meV" class="panel off" aria-label="Profile"></div>
@@ -1108,19 +1113,35 @@ function fitCity(){const r=svg.getBoundingClientRect(),asp=(r.height||600)/Math.
   const xs=ps.map(p=>p[0]),ys=ps.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   let w=Math.max((x1-x0)*1.35,(y1-y0)*1.45/asp,320);vb={x:(x0+x1)/2-w/2,y:(y0+y1)/2-w*asp/2,w,h:w*asp}}
 function frame(a,b){const r=svg.getBoundingClientRect(),asp=r.height/Math.max(r.width,1),[x1,y1]=P(...a),[x2,y2]=P(...b);let w=Math.max(Math.abs(x2-x1)*1.5,Math.abs(y2-y1)*1.7/asp,300);vb={x:(x1+x2)/2-w/2,y:(y1+y2)/2-w*asp/2,w,h:w*asp}}
+/* ---------- real street map (Geoapify tiles through /api/tile) ---------- */
+const TILE_BG='<rect x="-30000" y="-30000" width="60000" height="60000" fill="#F3E7D6"/>';
+let mTiles=null,tileKey='',tilesOK=false,tilesOn=location.protocol.startsWith('http'),tileFails=0;
+const t2lon=(x,z)=>x/2**z*360-180,t2lat=(y,z)=>{const n=Math.PI-2*Math.PI*y/2**z;return 180/Math.PI*Math.atan(Math.sinh(n))};
+const lon2t=(lng,z)=>(lng+180)/360*2**z,lat2t=(lat,z)=>{const r=Math.max(-85,Math.min(85,lat))*Math.PI/180;return(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*2**z};
+function tileReady(im){im.classList.add('ok');if(tilesOK)return;tilesOK=true;mBase.innerHTML=TILE_BG;$('mAttr').hidden=false;dynDirty=true;schedule()}
+function drawTiles(){const r=svg.getBoundingClientRect();if(!r.width||!mTiles)return;
+  const mpp=vb.w*UPM/r.width;const z=Math.max(3,Math.min(18,Math.round(Math.log2(156543.03*Math.cos(C0.lat*Math.PI/180)/mpp))));
+  const [la0,lo0]=U(vb.x,vb.y),[la1,lo1]=U(vb.x+vb.w,vb.y+vb.h),x0=Math.floor(lon2t(lo0,z)),x1=Math.floor(lon2t(lo1,z)),y0=Math.floor(lat2t(la0,z)),y1=Math.floor(lat2t(la1,z));
+  if((x1-x0+1)*(y1-y0+1)>90)return;const key=[S.city,z,x0,x1,y0,y1].join('|');if(key===tileKey)return;tileKey=key;
+  const n=2**z,want=new Map();for(let x=x0;x<=x1;x++)for(let y=Math.max(0,y0);y<=Math.min(n-1,y1);y++)want.set(z+'/'+(((x%n)+n)%n)+'/'+y,[x,y]);
+  for(const el of [...mTiles.children]){const k=el.dataset.k;if(want.has(k)){want.delete(k);continue}
+    if(el.dataset.z==z)el.remove();else if(!el.dataset.old){el.dataset.old=1;setTimeout(()=>el.remove(),1500)}}
+  for(const [k,[x,y]] of want){const [ax,ay]=P(t2lat(y,z),t2lon(x,z)),[bx,by]=P(t2lat(y+1,z),t2lon(x+1,z)),im=document.createElementNS('http://www.w3.org/2000/svg','image');
+    im.dataset.k=k;im.dataset.z=z;im.setAttribute('x',ax);im.setAttribute('y',ay);im.setAttribute('width',bx-ax+.6);im.setAttribute('height',by-ay+.6);im.setAttribute('preserveAspectRatio','none');
+    im.onload=()=>{tileFails=0;tileReady(im)};im.onerror=()=>{im.remove();if(++tileFails>12&&!tilesOK)tilesOn=false};im.setAttribute('href','/api/tile/'+k);mTiles.appendChild(im)}}
 const pulses=[];
 let mBase=null,mDyn=null,baseKey='',raf=0,dynDirty=true;
 const mapVisible=()=>$('home').classList.contains('on')&&curView==='map';
 function draw(){dynDirty=true;schedule()}
 function schedule(){if(!raf)raf=requestAnimationFrame(frameDraw)}
 function frameDraw(){raf=0;if(!CITY||!mapVisible())return;
-  if(!mBase){svg.innerHTML='<g></g><g></g>';mBase=svg.firstChild;mDyn=svg.lastChild}
-  if(baseKey!==S.city){mBase.innerHTML=BASE;baseKey=S.city;dynDirty=true}
-  svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  if(!mBase){svg.innerHTML='<g></g><g class="tiles"></g><g></g>';mBase=svg.firstChild;mTiles=mBase.nextSibling;mDyn=svg.lastChild}
+  if(baseKey!==S.city){mBase.innerHTML=tilesOK?TILE_BG:BASE;baseKey=S.city;dynDirty=true;mTiles.innerHTML='';tileKey=''}
+  svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);if(tilesOn)drawTiles();
   if(dynDirty){dynDirty=false;mDyn.innerHTML=dynLayer()}}
 function dynLayer(){
   const s=Math.max(vb.w/15,20),f=Math.max(vb.w/34,9),way=new Set(onWay().map(o=>o.g.id));
-  const labels=LABELS.map(l=>{const [x,y]=P(l.lat,l.lng);return `<text x="${x}" y="${y+f*1.9}" text-anchor="middle" font-size="${f}" font-weight="800" fill="#9E8468" font-family="Plus Jakarta Sans,sans-serif" letter-spacing="${f*.06}">${esc(l.n.toUpperCase())}</text>`}).join('');
+  const labels=tilesOK?'':LABELS.map(l=>{const [x,y]=P(l.lat,l.lng);return `<text x="${x}" y="${y+f*1.9}" text-anchor="middle" font-size="${f}" font-weight="800" fill="#9E8468" font-family="Plus Jakarta Sans,sans-serif" letter-spacing="${f*.06}">${esc(l.n.toUpperCase())}</text>`}).join('');
   const O=routeOrigin();let route='';
   if(S.route&&O){const [ox,oy]=P(...O),[dx,dy]=P(S.route.lat,S.route.lng);route=`<line x1="${ox}" y1="${oy}" x2="${dx}" y2="${dy}" stroke="#D85A4B" stroke-width="${vb.w/170}" stroke-dasharray="${vb.w/70} ${vb.w/110}" stroke-linecap="round" opacity=".85"/><g transform="translate(${dx} ${dy})"><path d="M0 0V${-s*.95}" stroke="#2E2E2E" stroke-width="${s*.07}"/><path d="M0 ${-s*.95}h${s*.55}l-${s*.13} ${s*.17} ${s*.13} ${s*.17}H0z" fill="#D85A4B"/><circle r="${s*.1}" fill="#2E2E2E"/><text y="${f*1.6}" text-anchor="middle" font-size="${f}" font-weight="800" fill="#2E2E2E" font-family="Plus Jakarta Sans,sans-serif">${esc(S.route.name)}</text></g>`}
   const saved=new Set(S.ghosts.map(g=>g.recId).filter(Boolean));
@@ -1339,7 +1360,7 @@ function renderBook(){
     B.appendChild(sec)}
 }
 let curView='map';
-function view(v){curView=v;for(const [id,k] of [['vMap','map'],['vBook','book'],['vFriends','friends'],['vMe','me']])$(id).setAttribute('aria-pressed',String(v===k));$('book').classList.toggle('off',v!=='book');$('friendsV').classList.toggle('off',v!=='friends');$('meV').classList.toggle('off',v!=='me');['map','rbar'].forEach(i=>$(i).style.visibility=v==='map'?'visible':'hidden');document.querySelector('.mctl').style.visibility=v==='map'?'visible':'hidden';$('filt').hidden=!(v==='map'||v==='book');coachRender();if(v==='book'){if(bookDirty)renderBook()}else if(v==='map')draw();else if(v==='friends')renderFriends();else renderMe();idlePre()}
+function view(v){curView=v;for(const [id,k] of [['vMap','map'],['vBook','book'],['vFriends','friends'],['vMe','me']])$(id).setAttribute('aria-pressed',String(v===k));$('book').classList.toggle('off',v!=='book');$('friendsV').classList.toggle('off',v!=='friends');$('meV').classList.toggle('off',v!=='me');['map','rbar','mAttr'].forEach(i=>$(i).style.visibility=v==='map'?'visible':'hidden');document.querySelector('.mctl').style.visibility=v==='map'?'visible':'hidden';$('filt').hidden=!(v==='map'||v==='book');coachRender();if(v==='book'){if(bookDirty)renderBook()}else if(v==='map')draw();else if(v==='friends')renderFriends();else renderMe();idlePre()}
 let preT=0;function idlePre(){if(preT)return;const ric=window.requestIdleCallback||(f=>setTimeout(()=>f({timeRemaining:()=>8}),200));const step=dl=>{preT=0;if(!$('home').classList.contains('on'))return;const jobs=[[curView!=='book'&&bookDirty,renderBook],[curView!=='friends'&&(frDirty||!$('friendsV').childElementCount),()=>renderFriends()],[curView!=='me'&&(meDirty||!$('meV').childElementCount),()=>renderMe()]];const j=jobs.find(x=>x[0]);if(!j)return;if(dl.timeRemaining()<6){preT=ric(step,{timeout:3000});return}try{j[1]()}catch(_){}preT=ric(step,{timeout:3000})};preT=ric(step,{timeout:3000})}
 $('vMap').onclick=()=>view('map');$('vBook').onclick=()=>view('book');$('vFriends').onclick=()=>view('friends');$('vMe').onclick=()=>view('me');
 
